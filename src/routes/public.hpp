@@ -19,6 +19,7 @@
 #include "../json.hpp"
 #include "../crypto.hpp"
 #include "auth.hpp"
+#include "../modules/individual/variant_mine.hpp"   // [CQ21] тест варианта
 
 namespace Public {
     using namespace std;
@@ -35,9 +36,12 @@ namespace Public {
 
             JObj o;
             o.int_("total_accounts",          count("SELECT COUNT(*) FROM users;"));
-            o.int_("successful_calculations", count("SELECT COUNT(*) FROM works;"));
+            // [FIX] Неуспешные расчёты теперь тоже пишутся в works (CQ15) с телом
+            // {"error":...}, поэтому успешные и неуспешные считаются раздельно.
+            o.int_("successful_calculations",
+                   count("SELECT COUNT(*) FROM works WHERE result_json NOT LIKE '{\"error\"%';"));
             o.int_("failed_validations",
-                   count("SELECT COUNT(*) FROM works WHERE result_json LIKE '%error%';"));
+                   count("SELECT COUNT(*) FROM works WHERE result_json LIKE '{\"error\"%';"));
             res.set_content(o.str(), "application/json");
         });
 
@@ -45,7 +49,8 @@ namespace Public {
         svr.Get("/api/v1.1/history", [](const Request& req, Response& res) {
             int limit = MAX_HISTORY_LIMIT;
             if (req.has_param("limit")) {
-                try { limit = min(stoi(req.get_param_value("limit")), limit); }
+                // [FIX] limit=-1 раньше давал LIMIT -1 = «без ограничений» в SQLite
+                try { limit = max(1, min(stoi(req.get_param_value("limit")), limit)); }
                 catch (...) {}
             }
 
@@ -53,12 +58,12 @@ namespace Public {
             for (auto& r : db_all(
                 "SELECT w.id,u.username,w.datetime,w.input_json,w.result_json "
                 "FROM works w JOIN users u ON w.user_id=u.id "
-                "ORDER BY w.id DESC LIMIT " + to_string(limit) + ";")) {
+                "ORDER BY w.id DESC LIMIT ?;", {to_string(limit)})) {
                 JObj o;
                 o.int_("id", stoll(r[0]));
                 o.str("username", r[1]);
                 o.str("datetime", r[2]);
-                o.raw("input", r[3]);
+                o.str("input", r[3]);   // [FIX] JSON-инъекция: тело клиента вставлялось как есть
                 o.raw("result", r[4]);
                 arr.add(o.str());
             }
@@ -68,10 +73,7 @@ namespace Public {
         // ─── 3. Логи (только admin/owner) ───────────────────────────────────
         svr.Get("/api/v1.1/admin/stats", [](const Request& req, Response& res) {
             string role, name;
-            if (!Auth::auth(req, role, name) || !Auth::admin(role)) {
-                res.status = 403;
-                return;
-            }
+            if (!Auth::require_admin(req, res, role, name)) return;   // [FIX] 401/403
 
             JArr arr;
             for (auto& r : db_all(
@@ -90,8 +92,7 @@ namespace Public {
         // ─── 4. Самотестирование ────────────────────────────────────────────
         svr.Get("/api/v1.1/admin/run-tests", [](const Request& req, Response& res) {
             string role, name;
-            if (!Auth::auth(req, role, name)) { res.status = 401; return; }
-            if (!Auth::admin(role))           { res.status = 403; return; }
+            if (!Auth::require_admin(req, res, role, name)) return;
 
             vector<double> v = {15, 25, 35};
             double mean = accumulate(v.begin(), v.end(), 0.0) / v.size();
@@ -101,6 +102,18 @@ namespace Public {
             double mode = 0; int maxf = 0;
             for (auto& [k, c] : freq) if (c > maxf) { maxf = c; mode = k; }
             string h = hash_password("test");
+
+            // [CQ21] Проверка индивидуального расчёта (вариант 19) на конкретных данных.
+            auto vin = TaskVariant::parse(
+                "{\"hourly_operational_revenue\":2000.0,\"downtime_duration_hours\":4.5,"
+                "\"sla_penalty_per_hour\":500.0,\"data_recovery_flat_fee\":3000.0}");
+            auto vout = TaskVariant::calculate(vin);
+#ifdef BREAK_DEMO_TEST
+            // [CQ2] Демонстрация: намеренно неверный эталон, тест должен упасть.
+            const double expected_total = 9999.99;
+#else
+            const double expected_total = 14250.00;
+#endif
 
             vector<pair<string,bool>> tests = {
                 {"DB handle active",             db != nullptr},
@@ -123,6 +136,11 @@ namespace Public {
                 {"Auth: user non-empty",         !name.empty()},
                 {"Config: TTL > 0",              TOKEN_TTL_SECONDS > 0},
                 {"Config: MAX_HISTORY > 0",      MAX_HISTORY_LIMIT > 0},
+                // [CQ2] Дополнительный автотест: JSON-экранирование (защита от JSON-инъекции)
+                {"JSON: jesc escapes quotes",    jesc("a\"b") == "a\\\"b"},
+                // [CQ21] Индивидуальный расчёт варианта 19
+                {"Variant 19: impact = 14250.00", TaskVariant::validate(vin).empty() &&
+                                                  fabs(vout.total_financial_impact - expected_total) < 0.005},
             };
 
             int passed = 0;
@@ -137,10 +155,12 @@ namespace Public {
             }
 
             JObj rep;
-            rep.str("status", passed == 20 ? "success" : "failed");
-            rep.int_("total_tests", 20);
+            // [FIX] Число тестов больше не «зашито» константой 20
+            int total = (int)tests.size();
+            rep.str("status", passed == total ? "success" : "failed");
+            rep.int_("total_tests", total);
             rep.int_("passed", passed);
-            rep.int_("failed", 20 - passed);
+            rep.int_("failed", total - passed);
             rep.raw("test_cases", cases.str());
             res.set_content(rep.str(), "application/json");
         });

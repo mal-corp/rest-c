@@ -230,8 +230,10 @@
       <span>Индивидуальное задание</span><span class="arrow">▶</span>
     </header>
     <div class="items">
-      <button onclick="loadPreset('calc-ind')"><span class="method-tag post">POST</span>Расчёт по своему варианту</button>
+      <button onclick="loadPreset('calc-ind')"><span class="method-tag post">POST</span>Ущерб от простоя (вариант 19)</button>
+      <button onclick="loadPreset('calc-ind-bad')"><span class="method-tag post">POST</span>Вариант 19: неверные данные</button>
       <button onclick="loadPreset('works-hist-ind')"><span class="method-tag get">GET</span>История по своему варианту</button>
+      <button onclick="loadPreset('run-tests-ind')"><span class="method-tag get">GET</span>Автотесты варианта (20)</button>
     </div>
   </div>
 
@@ -242,6 +244,7 @@
     <div class="items">
       <button onclick="loadPreset('profile')"><span class="method-tag get">GET</span>Профиль текущего пользователя</button>
       <button onclick="loadPreset('refresh')"><span class="method-tag post">POST</span>Продлить срок действия токена</button>
+      <button onclick="loadPreset('my-sessions')"><span class="method-tag get">GET</span>Мои активные сессии</button>
       <button onclick="loadPreset('logout')"><span class="method-tag post">POST</span>Выход из системы</button>
     </div>
   </div>
@@ -352,13 +355,23 @@ const PRESETS = {
   "calc-ind": {
     method: "POST", url: API + "/works/calc-individual",
     body: JSON.stringify({
-      marketing_spend: 10000.0,
-      attributed_revenue: 25000.0,
-      agency_fee: 1500.0,
-      production_cost: 500.0,
-      period_days: 30
+      hourly_operational_revenue: 2000.0,
+      downtime_duration_hours: 4.5,
+      sla_penalty_per_hour: 500.0,
+      data_recovery_flat_fee: 3000.0
     }, null, 2)
   },
+  "calc-ind-bad": {
+    method: "POST", url: API + "/works/calc-individual",
+    body: JSON.stringify({
+      hourly_operational_revenue: 2000.0,
+      downtime_duration_hours: 800,
+      sla_penalty_per_hour: 500.0,
+      data_recovery_flat_fee: 3000.0
+    }, null, 2)
+  },
+  "run-tests-ind": { method: "GET", url: API + "/admin/run-tests-individual", body: "" },
+  "my-sessions":   { method: "GET", url: API + "/auth/my-sessions", body: "" },
   "works-hist-ind": {
     method: "GET", url: API + "/works/history-individual?limit=10", body: ""
   },

@@ -44,7 +44,7 @@ namespace Example {
         svr.Post("/api/v1.1/works/calc", [](const Request& req, Response& res) {
             string role, name;
             int uid = Auth::auth(req, role, name);
-            if (!uid) { res.status = 401; return; }
+            if (!uid) { Auth::deny401(res); return; }
 
             vector<double> d;
             string err;
@@ -92,11 +92,12 @@ namespace Example {
         svr.Get("/api/v1.1/works/history", [](const Request& req, Response& res) {
             string role, name;
             int uid = Auth::auth(req, role, name);
-            if (!uid) { res.status = 401; return; }
+            if (!uid) { Auth::deny401(res); return; }
 
             int limit = MAX_HISTORY_LIMIT;
             if (req.has_param("limit")) {
-                try { limit = min(stoi(req.get_param_value("limit")), limit); }
+                // [FIX] отрицательный limit давал выборку без ограничения
+                try { limit = max(1, min(stoi(req.get_param_value("limit")), limit)); }
                 catch (...) {}
             }
 
@@ -108,7 +109,7 @@ namespace Example {
                 JObj o;
                 o.int_("id", stoll(r[0]));
                 o.str("datetime", r[1]);
-                o.raw("input", r[2]);
+                o.str("input", r[2]);   // [FIX] JSON-инъекция: тело клиента вставлялось как есть
                 o.raw("result", r[3]);
                 arr.add(o.str());
             }

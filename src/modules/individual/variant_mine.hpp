@@ -63,6 +63,8 @@ namespace TaskVariant {
         double lost_revenue                = 0.0;  // упущенная выручка
         double total_contractual_penalties = 0.0;  // штрафы по SLA
         double total_financial_impact      = 0.0;  // совокупный ущерб
+        // [CQ6] Новое поле: средний ущерб за один час простоя
+        double impact_per_hour             = 0.0;
     };
 
     // ---- Округление до копеек (половина — от нуля) ---------------------------
@@ -81,6 +83,8 @@ namespace TaskVariant {
         out.total_financial_impact = round2(out.lost_revenue
                                           + out.total_contractual_penalties
                                           + round2(in.data_recovery_flat_fee));
+        // [CQ6] total / downtime_duration_hours
+        out.impact_per_hour = round2(out.total_financial_impact / in.downtime_duration_hours);
         return out;
     }
 
@@ -102,6 +106,11 @@ namespace TaskVariant {
             return "sla_penalty_per_hour must be >= 0.0";
         if (!(in.data_recovery_flat_fee >= 0.0))
             return "data_recovery_flat_fee must be >= 0.0";
+
+        // [CQ5] Новое условие: штраф по SLA за час не может превышать выручку
+        // процесса за час (иначе договор SLA экономически бессмыслен)
+        if (in.sla_penalty_per_hour > in.hourly_operational_revenue)
+            return "sla_penalty_per_hour must not exceed hourly_operational_revenue";
 
         // 3. Технические ограничения (точность double)
         if (in.hourly_operational_revenue > MAX_MONEY)
@@ -185,6 +194,7 @@ namespace TaskVariant {
         o.raw("lost_revenue",                money(out.lost_revenue));
         o.raw("total_contractual_penalties", money(out.total_contractual_penalties));
         o.raw("total_financial_impact",      money(out.total_financial_impact));
+        o.raw("impact_per_hour",             money(out.impact_per_hour));   // [CQ6]
         return o.str();
     }
 

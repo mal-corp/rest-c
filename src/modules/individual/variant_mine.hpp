@@ -65,6 +65,8 @@ struct Output {
     double total_agency_cost_year1 = 0;   // руб.
     int    financial_advantage_holder = AGENCY;
     long long inhouse_kop = 0, agency_kop = 0;   // те же суммы в копейках
+    // [КВ 6] Новое поле: на сколько выбранный вариант дешевле другого.
+    long long saving_kop = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -206,6 +208,8 @@ inline std::string validate(const Input& in) {
         {ovh >= 0 && ovh <= OVERHEAD_MAX,      "internal_management_overhead_percentage: value must be between 0 and 150"},
         {quote > 0,                            "agency_fixed_quote: value must be greater than 0"},
         {maint >= 0,                           "annual_maintenance_by_agency: value must not be negative"},
+        // [КВ 5] Новое условие: годовая поддержка не может стоить дороже самой разработки.
+        {maint <= quote,                       "annual_maintenance_by_agency: must not exceed agency_fixed_quote"},
         {rate <= MONEY_LIMIT,                  "internal_developer_hourly_rate: value exceeds technical limit 1e9"},
         {quote <= MONEY_LIMIT,                 "agency_fixed_quote: value exceeds technical limit 1e9"},
         {maint <= MONEY_LIMIT,                 "annual_maintenance_by_agency: value exceeds technical limit 1e9"},
@@ -227,6 +231,8 @@ inline Output calculate(const Input& in) {
     r.agency_kop  = kopecks(in.agency_fixed_quote) + kopecks(in.annual_maintenance_by_agency);
     // Строго меньше: при равной цене выбирается студия.
     r.financial_advantage_holder = r.inhouse_kop < r.agency_kop ? INHOUSE : AGENCY;
+    r.saving_kop = r.inhouse_kop > r.agency_kop ? r.inhouse_kop - r.agency_kop
+                                                : r.agency_kop - r.inhouse_kop;   // [КВ 6]
 
     r.total_inhouse_cost      = r.inhouse_kop / KOPECKS;
     r.total_agency_cost_year1 = r.agency_kop / KOPECKS;
@@ -247,6 +253,7 @@ inline std::string to_json(const Output& r) {
     o.raw("total_inhouse_cost",         rubles_text(r.inhouse_kop));
     o.raw("total_agency_cost_year1",    rubles_text(r.agency_kop));
     o.int_("financial_advantage_holder", r.financial_advantage_holder);
+    o.raw("advantage_amount",            rubles_text(r.saving_kop));   // [КВ 6]
     return o.str();
 }
 

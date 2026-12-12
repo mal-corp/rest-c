@@ -115,3 +115,25 @@ struct JArr {
 
     std::string str() const { return "[" + body + "]"; }
 };
+
+// ---------------------------------------------------------------------------
+// [REFACTOR] jget() перенесена сюда из routes/auth.hpp (контрольный вопрос 22):
+// разбор входного JSON — общая задача, а не часть авторизации.
+// Достаёт строковое поле из плоского JSON: {"key":"value"} -> value.
+// Возвращает "" если поля нет или значение не строка.
+// ---------------------------------------------------------------------------
+inline std::string jget(const std::string& body, const std::string& key) {
+    auto p = body.find("\"" + key + "\"");
+    if (p == std::string::npos) return "";
+    p = body.find(':', p); if (p == std::string::npos) return "";
+    auto v = body.find_first_not_of(" \t\r\n", p + 1);
+    if (v == std::string::npos || body[v] != '"') return "";
+    std::string out;
+    for (size_t i = v + 1; i < body.size(); ++i) {
+        char c = body[i];
+        if (c == '\\' && i + 1 < body.size()) { out += body[++i]; continue; }
+        if (c == '"') return out;
+        out += c;
+    }
+    return "";   // нет закрывающей кавычки
+}

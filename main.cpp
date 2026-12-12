@@ -35,7 +35,11 @@ int main() {
     });
 
     // ---- 5. Единый формат ошибок ----
+    // [FIX] Обработчик ошибок подменял тело ЛЮБОГО ответа 4xx/5xx на
+    // «Request failed» — текст ошибки валидации терялся (нарушение п. 4.3 ТЗ).
+    // Теперь тело формируется, только если обработчик роута его не задал.
     svr.set_error_handler([](const httplib::Request& req, httplib::Response& res) {
+        if (!res.body.empty()) return;
         JObj o;
         o.int_("status", res.status);
         o.str("error", "Request failed");
